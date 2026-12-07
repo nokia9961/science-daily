@@ -1,0 +1,54 @@
+name: Science Daily
+on:
+  schedule:
+    - cron: '0 22 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/daily.yml'
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: science-daily
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Collect research
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: python scripts/collect.py
+      - name: Save archive
+        if: always()
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/articles.json
+          if ! git diff --cached --quiet; then git commit -m 'Update research archive'; git push; fi
+      - name: Prepare public files
+        if: always()
+        run: |
+          mkdir -p public/data
+          cp index.html public/
+          cp data/articles.json public/data/
+      - uses: actions/upload-pages-artifact@v3
+        if: always()
+        with:
+          path: public
+  deploy:
+    if: always() && !cancelled()
+    needs: collect
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
